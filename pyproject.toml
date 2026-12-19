@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "speckit-c4"
-version = "0.1.0"
+version = "0.2.0"
 description = "Evidence-backed C4 workspaces for Spec Kit Memory"
 requires-python = ">=3.11"
 license = "Apache-2.0"

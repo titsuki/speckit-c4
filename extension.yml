@@ -2,7 +2,7 @@ schema_version: "1.0"
 extension:
   id: c4
   name: Spec Kit C4
-  version: "0.1.0"
+  version: "0.2.0"
   description: Create feature C4 designs and optionally aggregate them with Spec Kit Memory
 requires:
   speckit_version: ">=1.0.4,<2.0.0"
