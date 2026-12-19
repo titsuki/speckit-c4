@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from c4model import PREFIX, views
+from c4model import PREFIX, finish_workspace
 
 BEGIN = "<!-- speckit-c4:begin "
 END = "<!-- speckit-c4:end -->"
@@ -29,7 +29,7 @@ def label(text):
 
 
 def validate_feature(data):
-    if not isinstance(data, dict) or set(data) != {
+    if not isinstance(data, dict) or set(data) - {"components"} != {
         "key",
         "name",
         "system",
@@ -55,6 +55,21 @@ def validate_feature(data):
         kinds[name] = kind
     if "container" not in kinds.values():
         raise ValueError("A feature design needs at least one container")
+    components = data.get("components", [])
+    if not isinstance(components, list):
+        raise TypeError("Expected a list of components")
+    owners = {}
+    for item in components:
+        if not isinstance(item, list) or len(item) != 3:
+            raise ValueError("Expected [container, name, responsibility] for each component")
+        owner, name, responsibility = item
+        if kinds.get(label(owner)) != "container":
+            raise ValueError("A component must belong to a declared container")
+        if label(name) in kinds or name == data["system"]:
+            raise ValueError("Use distinct component and element names")
+        label(responsibility)
+        kinds[name] = "component"
+        owners[name] = owner
     for edge in relationships:
         if not isinstance(edge, list) or len(edge) != 3:
             raise ValueError("Expected [source, destination, purpose] for each relationship")
@@ -64,12 +79,15 @@ def validate_feature(data):
             src == dst
             or src not in kinds
             or dst not in kinds
-            or "container" not in (kinds[src], kinds[dst])
+            or not {kinds[src], kinds[dst]} & {"container", "component"}
+            or owners.get(src) == dst
+            or owners.get(dst) == src
         ):
-            raise ValueError(
-                "Each relationship must connect a container to another declared element"
-            )
-    return {**data, "elements": sorted(elements), "relationships": sorted(relationships)}
+            raise ValueError("Connect a container or component to a distinct, non-parent element")
+    result = {**data, "elements": sorted(elements), "relationships": sorted(relationships)}
+    if "components" in data:
+        result["components"] = sorted(components)
+    return result
 
 
 def identifier(name):
@@ -77,7 +95,29 @@ def identifier(name):
     return "n" + hashlib.sha256(name.encode()).hexdigest()[:14]
 
 
+def projected_edges(src, dst, purpose, owners, nodes, system):
+    yield src, dst, purpose
+    left, right = owners.get(src, src), owners.get(dst, dst)
+    if left == right:
+        # Both components are inside the same container.
+        return
+    if src in owners and dst in owners:
+        # In each L3 view the other container remains opaque.
+        yield src, right, purpose
+        yield left, dst, purpose
+    if (left, right) != (src, dst):
+        yield left, right, purpose
+    context_src = system if nodes[left] == "container" else left
+    context_dst = system if nodes[right] == "container" else right
+    if context_src != context_dst:
+        yield context_src, context_dst, purpose
+
+
 def workspace(records):
+    return build_workspace(records)[0]
+
+
+def build_workspace(records):
     if not isinstance(records, list) or not records:
         raise ValueError("Missing design records")
     records = sorted((validate_feature(r) for r in records), key=lambda r: r["key"])
@@ -85,21 +125,26 @@ def workspace(records):
         raise ValueError("Duplicate feature key")
     system = records[0]["system"]
     nodes = {}
+    owners = {}
+    children = {}
     edges = set()
     for feature in records:
         if feature["system"] != system:
             raise ValueError("Use the same system name across features")
         for kind, name in feature["elements"]:
-            if nodes.setdefault(name, kind) != kind:
+            if name in owners or nodes.setdefault(name, kind) != kind:
                 raise ValueError("Conflicting kinds for a shared element")
+        for owner, name, responsibility in feature.get("components", []):
+            siblings = children.setdefault(owner, {})
+            if (
+                name in nodes
+                or owners.setdefault(name, owner) != owner
+                or siblings.setdefault(name, responsibility) != responsibility
+            ):
+                raise ValueError("Conflicting component definitions across features")
         for src, dst, purpose in feature["relationships"]:
-            edges.add((src, dst, purpose))
-            # Project boundary crossings to system level, never container-internal traffic.
-            left = system if nodes[src] == "container" else src
-            right = system if nodes[dst] == "container" else dst
-            if left != right:
-                edges.add((left, right, purpose))
-    ids = {name: identifier(name) for name in nodes}
+            edges.update(projected_edges(src, dst, purpose, owners, nodes, system))
+    ids = {name: identifier(name) for name in nodes.keys() | owners.keys()}
     ids[system] = "system"
     lines = [
         PREFIX
@@ -116,11 +161,20 @@ def workspace(records):
     lines.append(f'        system = softwareSystem "{system}" {{')
     for name, kind in sorted(nodes.items()):
         if kind == "container":
-            lines.append(f'            {ids[name]} = container "{name}"')
+            declaration = f'            {ids[name]} = container "{name}"'
+            if name not in children:
+                lines.append(declaration)
+                continue
+            lines.append(declaration + " {")
+            for child, responsibility in sorted(children[name].items()):
+                lines.append(
+                    f'                {ids[child]} = component "{child}" "{responsibility}"'
+                )
+            lines.append("            }")
     lines.append("        }")
     for src, dst, purpose in sorted(edges):
         lines.append(f'        {ids[src]} -> {ids[dst]} "{purpose}"')
-    return "\n".join(lines + views())
+    return finish_workspace(lines, (ids[name] for name in children))
 
 
 def read_design(text):
@@ -146,7 +200,9 @@ def report(records, citations=None):
         "",
         "Design intent. Verify against the current implementation.",
         "",
-        "## System Context and Container",
+        "## System Context, Container and Component"
+        if any(r.get("components") for r in records)
+        else "## System Context and Container",
         "",
         FENCE.rstrip(),
         workspace(records) + "```",
@@ -162,6 +218,9 @@ def report(records, citations=None):
             lines.append("")
         lines.append(f"System · {record['system']} · Feature key · `{record['key']}`")
         lines += ["", *[f"- {kind.capitalize()} · {name}" for kind, name in record["elements"]]]
+        if record.get("components"):
+            lines += ["", "| Container | Component | Responsibility |", "| --- | --- | --- |"]
+            lines.extend(f"| {a} | {b} | {role} |" for a, b, role in record["components"])
         if record["relationships"]:
             lines += ["", "| From | To | Purpose |", "| --- | --- | --- |"]
             lines.extend(f"| {a} | {b} | {purpose} |" for a, b, purpose in record["relationships"])

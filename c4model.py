@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 PREFIX = "// speckit-c4 "
 
@@ -26,6 +26,7 @@ class Model:
     form: bool
     database: bool
     services: list[str]
+    routers: dict[str, list[str]] = field(default_factory=dict)
 
     def validate(self):
         if (
@@ -38,8 +39,22 @@ class Model:
                 for s in self.services
             )
             or self.services != sorted(set(self.services))
+            or not isinstance(self.routers, dict)
         ):
             raise ValueError("Invalid C4 data")
+        peers = {"ext_" + name for name in self.services}
+        if self.form:
+            peers.add("actor")
+        if self.database:
+            peers.add("db")
+        for name, targets in self.routers.items():
+            if (
+                not re.fullmatch("[a-z][a-z_]{0,23}", name)
+                or not isinstance(targets, list)
+                or not set(targets) <= peers
+                or targets != sorted(set(targets))
+            ):
+                raise ValueError("Invalid router component")
 
     def edges(self):
         if self.form:
@@ -50,11 +65,31 @@ class Model:
         for name in self.services:
             for source in ("system", "api"):
                 yield source, "ext_" + name, "Requests " + name.replace("_", " ") + " via POST"
+        for name, targets in sorted(self.routers.items()):
+            for peer in targets:
+                if peer == "actor":
+                    yield peer, "router_" + name, "Submits form"
+                elif peer == "db":
+                    yield "router_" + name, peer, "Inserts records"
+                else:
+                    yield (
+                        "router_" + name,
+                        peer,
+                        "Requests " + peer[4:].replace("_", " ") + " via POST",
+                    )
 
     def workspace(self):
+        return self.build_workspace()[0]
+
+    def build_workspace(self):
         self.validate()
+        data = asdict(self)
+        if self.routers:
+            data["routers"] = dict(sorted(self.routers.items()))
+        else:
+            del data["routers"]  # Preserve the canonical form of pre-L3 documents.
         lines = [
-            PREFIX + json.dumps(asdict(self), ensure_ascii=False, separators=(",", ":")),
+            PREFIX + json.dumps(data, ensure_ascii=False, separators=(",", ":")),
             "workspace {",
             "    !impliedRelationships false",
             "    model {",
@@ -65,6 +100,13 @@ class Model:
             f'        system = softwareSystem "{self.title}" {{',
             '            api = container "Web API" "HTTP routes" "FastAPI"',
         ]
+        if self.routers:
+            lines[-1] += " {"
+            for name in sorted(self.routers):
+                lines.append(
+                    f'                router_{name} = component "Router {name}" "FastAPI routes" "APIRouter"'
+                )
+            lines.append("            }")
         if self.database:
             lines.append('            db = container "PostgreSQL" "Data store" "PostgreSQL"')
         lines.append("        }")
@@ -72,16 +114,26 @@ class Model:
             lines.append(f'        ext_{name} = softwareSystem "External {name}"')
         for src, dst, purpose in self.edges():
             lines.append(f'        {src} -> {dst} "{purpose}"')
-        return "\n".join(lines + views())
+        return finish_workspace(lines, ["api"] if self.routers else [])
 
 
-def views():
-    lines = ["    }", "    views {"]
-    for kind, key in (("systemContext", "SystemContext"), ("container", "Containers")):
+def view_specs(containers=()):
+    yield "systemContext", "system", "SystemContext"
+    yield "container", "system", "Containers"
+    for container in sorted(containers):
+        yield "component", container, "Components_" + container
+
+
+def finish_workspace(lines, containers):
+    """Return the canonical DSL and its exact list of expected export keys."""
+    lines += ["    }", "    views {"]
+    keys = []
+    for kind, scope, key in view_specs(containers):
+        keys.append(key)
         lines += [
-            f'        {kind} system "{key}" {{',
+            f'        {kind} {scope} "{key}" {{',
             "            include *",
             "            autoLayout lr",
             "        }",
         ]
-    return lines + ["    }", "}", ""]
+    return "\n".join(lines + ["    }", "}", ""]), keys

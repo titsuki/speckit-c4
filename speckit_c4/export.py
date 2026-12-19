@@ -1,4 +1,4 @@
-"""Validate a regenerated workspace and export both views through Structurizr."""
+"""Validate a regenerated workspace and export its views through Structurizr."""
 
 import argparse
 import json
@@ -6,11 +6,11 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from c4design import workspace as design_workspace
+from c4design import build_workspace
 from c4model import PREFIX, Model
 
 
-def canonical_workspace(markdown):
+def export_plan(markdown):
     # The comment stores only typed model data. No Markdown or supplied DSL reaches Java.
     start = "```structurizr\n"
     if markdown.count(start) != 1:
@@ -21,16 +21,20 @@ def canonical_workspace(markdown):
         raise ValueError("Invalid C4 header")
     fields = json.loads(header[len(PREFIX) :])
     if isinstance(fields, dict) and set(fields) == {"features"}:
-        workspace = design_workspace(fields["features"])
+        workspace, keys = build_workspace(fields["features"])
     else:
-        workspace = Model(**fields).workspace()
+        workspace, keys = Model(**fields).build_workspace()
     if block + "\n" != workspace:
         raise ValueError("Invalid C4 workspace")
-    return workspace
+    return workspace, keys
+
+
+def canonical_workspace(markdown):
+    return export_plan(markdown)[0]
 
 
 def export(markdown, war, output):
-    workspace = canonical_workspace(markdown)
+    workspace, keys = export_plan(markdown)
     if not war.is_file():
         raise FileNotFoundError("Supply a trusted Structurizr WAR with --war")
     if output.exists() or output.is_symlink():
@@ -45,7 +49,7 @@ def export(markdown, war, output):
             if operation == "export":
                 cmd += ["-format", "mermaid"]
             subprocess.run(cmd, cwd=base, check=True, timeout=55)
-        files = [model, base / "structurizr-SystemContext.mmd", base / "structurizr-Containers.mmd"]
+        files = [model, *(base / f"structurizr-{key}.mmd" for key in keys)]
         data = {file.name: file.read_bytes() for file in files}
         if not all(data.values()):
             raise ValueError("Empty export")
