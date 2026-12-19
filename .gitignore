@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+*.war
+*.jar
+.env*
+.DS_Store
+*.log
+*.tmp
+*.swp
+.idea/
+.vscode/
+
+# Local development prompt and generated Spec Kit files
+/GOAL.md
+/specs/
+/.agents/skills/speckit-*/
+/.specify/*
+!/.specify/memory/
+/.specify/memory/*
+!/.specify/memory/*.md
+/.specify/memory/*/

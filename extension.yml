@@ -1,0 +1,19 @@
+schema_version: "1.0"
+extension:
+  id: c4
+  name: Spec Kit C4
+  version: "0.1.0"
+  description: Generate evidence-backed C4 views during Spec Kit Memory synchronization
+requires:
+  speckit_version: ">=1.0.4,<2.0.0"
+  tools:
+    - name: python3
+      version: ">=3.11"
+      required: true
+provides:
+  commands:
+    - name: speckit.c4.refresh
+      file: commands/refresh.md
+      description: Synchronize Memory including the C4 architecture
+      aliases:
+        - speckit-c4-refresh

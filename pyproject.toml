@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "speckit-c4"
+version = "0.1.0"
+description = "Evidence-backed C4 workspaces for Spec Kit Memory"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+readme = "README.md"
+dependencies = []
+
+[project.scripts]
+speckit-c4-export = "speckit_c4.export:main"
+
+[tool.setuptools]
+py-modules = ["c4model", "c4scan", "c4doc"]
+
+[tool.setuptools.packages.find]
+include = ["speckit_c4*"]

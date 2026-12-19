@@ -1,0 +1,27 @@
+specification {
+  element person
+  element system
+  element app
+  element database
+}
+model {
+  user = person 'User'
+  orders = system 'Orders' {
+    api = app 'Order API'
+    db = database 'PostgreSQL'
+    api -> db 'Saves orders'
+  }
+  provider = system 'Payments'
+  user -> orders.api 'Places order'
+  orders.api -> provider 'Requests payment'
+}
+views {
+  view index {
+    title 'System Context'
+    include *
+  }
+  view containers of orders {
+    title 'Container'
+    include *, user, provider
+  }
+}

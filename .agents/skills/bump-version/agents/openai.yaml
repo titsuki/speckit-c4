@@ -1,0 +1,5 @@
+# Adapted from titsuki/speckit-memory (Apache-2.0) for the C4 release skill.
+interface:
+  display_name: "Release Spec Kit C4"
+  short_description: "Prepare, review and release a Spec Kit C4 version"
+  default_prompt: "Use $bump-version to prepare the next Spec Kit C4 release for review."
