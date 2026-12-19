@@ -8,6 +8,7 @@
       "generator": {
         "path": "generate.py",
         "dependencies": [
+          "c4design.py",
           "c4scan.py",
           "c4model.py",
           "c4doc.py"

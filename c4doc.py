@@ -2,6 +2,7 @@
 
 import re
 
+from c4design import aggregate
 from c4model import Model, safe_title
 from c4scan import analyze
 
@@ -77,8 +78,7 @@ def describe(obs):
     return lines
 
 
-def generate(request):
-    sources = validate(request)
+def observations(sources):
     apps, skipped = analyze(sources)
     lines = ["# C4 モデル", ""]
     unknown = ["静的な観測に基づく。稼働状況、通信の成功、利用者の権限は未確認。"]
@@ -102,7 +102,12 @@ def generate(request):
     if skipped:
         unknown.append("構文を解析できなかった資料 " + cite(skipped))
     lines += ["", "## 未確認事項", "", *("- " + note for note in unknown)]
-    content = "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n"
+
+
+def generate(request):
+    sources = validate(request)
+    content = aggregate(sources, request["document"].get("existing", "")) or observations(sources)
     if len(content.encode()) > 256_000:
         raise ValueError("Document too large")
     return {"schema_version": "2.0", "target": request["document"]["target"], "content": content}

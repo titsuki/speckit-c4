@@ -16,7 +16,7 @@ dependencies = []
 speckit-c4-export = "speckit_c4.export:main"
 
 [tool.setuptools]
-py-modules = ["c4model", "c4scan", "c4doc"]
+py-modules = ["c4design", "c4model", "c4scan", "c4doc"]
 
 [tool.setuptools.packages.find]
 include = ["speckit_c4*"]

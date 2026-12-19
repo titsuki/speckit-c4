@@ -3,7 +3,7 @@ extension:
   id: c4
   name: Spec Kit C4
   version: "0.1.0"
-  description: Generate evidence-backed C4 views during Spec Kit Memory synchronization
+  description: Create feature C4 designs and optionally aggregate them with Spec Kit Memory
 requires:
   speckit_version: ">=1.0.4,<2.0.0"
   tools:
@@ -12,6 +12,11 @@ requires:
       required: true
 provides:
   commands:
+    - name: speckit.c4.run
+      file: commands/feature.md
+      description: Generate a C4 design for the selected Spec Kit feature
+      aliases:
+        - speckit.c4
     - name: speckit.c4.refresh
       file: commands/refresh.md
       description: Synchronize Memory including the C4 architecture

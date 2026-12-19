@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from c4design import workspace as design_workspace
 from c4model import PREFIX, Model
 
 
@@ -19,7 +20,10 @@ def canonical_workspace(markdown):
     if not end or not header.startswith(PREFIX):
         raise ValueError("Invalid C4 header")
     fields = json.loads(header[len(PREFIX) :])
-    workspace = Model(**fields).workspace()
+    if isinstance(fields, dict) and set(fields) == {"features"}:
+        workspace = design_workspace(fields["features"])
+    else:
+        workspace = Model(**fields).workspace()
     if block + "\n" != workspace:
         raise ValueError("Invalid C4 workspace")
     return workspace

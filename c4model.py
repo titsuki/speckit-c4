@@ -72,12 +72,16 @@ class Model:
             lines.append(f'        ext_{name} = softwareSystem "External {name}"')
         for src, dst, purpose in self.edges():
             lines.append(f'        {src} -> {dst} "{purpose}"')
-        lines += ["    }", "    views {"]
-        for kind, key in (("systemContext", "SystemContext"), ("container", "Containers")):
-            lines += [
-                f'        {kind} system "{key}" {{',
-                "            include *",
-                "            autoLayout lr",
-                "        }",
-            ]
-        return "\n".join(lines + ["    }", "}", ""])
+        return "\n".join(lines + views())
+
+
+def views():
+    lines = ["    }", "    views {"]
+    for kind, key in (("systemContext", "SystemContext"), ("container", "Containers")):
+        lines += [
+            f'        {kind} system "{key}" {{',
+            "            include *",
+            "            autoLayout lr",
+            "        }",
+        ]
+    return lines + ["    }", "}", ""]

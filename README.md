@@ -1,53 +1,115 @@
 # Spec Kit C4
 
-Spec Kit C4 builds a C4 model from your project's implementation each time you sync
-[Spec Kit Memory](https://github.com/titsuki/speckit-memory). The resulting
-`.specify/memory/c4.md` contains a Structurizr DSL workspace with System Context and
-Container views, evidence IDs for each element and relationship, and a list of
-what the analysis could not confirm.
+Run `$speckit-c4` to create a System Context view and a Container view for
+one Spec Kit feature. Both views come from a single Structurizr DSL workspace
+in `specs/<feature>/c4.md`. You can generate and export this document without
+installing Memory.
 
-You can sync without Java, a cloud service, or a hand-written model.
+With [Spec Kit Memory](https://github.com/titsuki/speckit-memory) installed,
+a separate sync combines feature designs into a project workspace in
+`.specify/memory/c4.md`. Java is only required for validation and export.
 
-[Order example](examples/orders/) · [Generated c4.md](examples/c4.md) · [View the diagrams](examples/views.md) · [Why Structurizr](docs/adr/0001-model.md)
+## Create a feature design
 
-## Installation and sync
+Install C4 from a trusted local checkout in a project initialized with Spec Kit.
+Use Python 3.11 or later and Spec Kit 1.0.4 or later in the 1.x series.
+To update an existing installation, append `--force` and reopen your agent
+session if needed.
 
-You will need Python 3.11 or later, Spec Kit 1.0.4 or later in the 1.x series,
-and Spec Kit Memory 2.0.4. The extension has been tested on Linux with Codex
-and Spec Kit 1.0.4.
+```bash
+specify extension add /path/to/speckit-c4 --dev
+```
 
-Get trusted local copies of both extensions. Run these commands from the root
-of a project already initialized with Spec Kit. Skip the first line if you
-already have Memory installed.
+After writing a feature spec and plan, run one of these in your coding agent.
+
+```text
+$speckit-c4
+$speckit-c4 --feature specs/001-checkout
+```
+
+The command (`speckit.c4.run`, alias `speckit.c4`) selects the first available
+option in the following sequence. It checks `--feature`, `SPECIFY_FEATURE_DIRECTORY`, the
+`feature_directory` field in `.specify/feature.json`, `SPECIFY_FEATURE`, or
+the only directory matching `specs/*/spec.md`. Select a feature explicitly
+when the choice is ambiguous.
+
+The agent reads the selected `spec.md`, `plan.md` and optional `tasks.md`,
+then supplies structured design data to the [feature helper](scripts/feature.py).
+When available, Memory's public reader can help the agent reuse project names.
+The helper checks the revision and writes only that feature's `c4.md`.
+Run the command again after a design change. Keep notes outside the managed
+region. The helper rejects edited managed content and stale saves.
+The [command instructions](commands/feature.md) include a JSON example.
+
+## Save project knowledge with Memory
+
+Install Memory 2.0.4 if needed and check that `c4` provides `c4.md`.
 
 ```bash
 specify extension add /path/to/speckit-memory --dev
-specify extension add /path/to/speckit-c4 --dev
 python3 .specify/extensions/memory/scripts/speckit_memory.py plugins
 ```
 
-Check that the output lists `c4` as the provider of `c4.md`. Both extensions run
-from their installed copies. To update an extension, repeat its `add` command
-with `--force`. Restart your agent session if needed.
-
 | Agent command | What it does |
 | --- | --- |
-| `$speckit-memory-sync` | `speckit.memory.sync` updates the C4 model along with the required Memory documents. |
-| `$speckit-c4-refresh` | `speckit.c4.refresh` checks that Memory is installed and runs the same sync once. |
-| `$speckit-memory-read c4.md` | `speckit.memory.read` loads the required documents and the C4 model. |
+| `$speckit-memory-sync` | Collects eligible feature reports, updates the project model and saves the required Memory documents. |
+| `$speckit-c4-refresh` | Checks that Memory is installed and runs the same sync once. It does not regenerate feature reports. |
+| `$speckit-memory-read c4.md` | Loads the required documents and the saved project model. |
 
-If your agent uses slash commands, use the corresponding form, such as
-`/speckit-memory-sync`. C4 relies on Memory's existing hooks to read documents
-before planning and implementation and to sync after implementation.
+C4 registers no extra hooks. Memory's existing hooks read before planning
+and implementation and sync after implementation. Only Memory writes the bank.
 
-Keep handwritten notes outside the managed region of `c4.md`. Memory replaces
-that region on each sync.
+### What survives a sync
 
-Memory discovers plugins by their manifests. To stop generating the model,
-remove the C4 extension. Move `c4.md` out of the memory directory if you want
-to archive it. Memory treats any remaining copy as a generic document.
+- The plugin imports the validated design from each eligible
+  `specs/<feature>/c4.md`. It omits local links and handwritten notes.
+  Memory still collects the full file, so keep private data out of reports.
+- Use one system name across features. Identical element names and kinds
+  identify shared elements. Identical directed relationships appear once.
+  Each feature section lists its elements, relationships and current evidence ID.
+  These views describe **design intent**. Check the code for implemented behavior.
+- A new report with the same feature key replaces that feature's contribution.
+  Duplicate current keys, conflicting element kinds, different system names
+  or damaged models stop generation. Correct the source and start a new sync.
+- **Sync and verify the project model before discarding feature files.**
+  A later sync retains missing designs from the managed Memory document as
+  previously synced knowledge, without reusing obsolete evidence IDs. The
+  workspace includes these retained designs. Deleting a feature file does
+  not retire it. To revise an archived design, reuse its key.
+- If Memory has no current or saved feature designs, it uses the
+  [code-based workflow](#code-based-fallback) from 0.1.0. Memory requires at
+  least one eligible input for a sync. Existing knowledge remains readable
+  even when there are no inputs.
 
-## Try the order example
+### Keep feature files out of commits
+
+Memory 2.0.4 uses `git ls-files --cached --others --exclude-standard` at
+a Git project root. A report can be **untracked** and still be collected.
+An **ignored, untracked** report is invisible to Memory. The plugin reads
+only the filtered input Memory supplies. It never changes Git settings.
+
+If your project ignores all of `/specs/`, one option is to replace that
+rule with these patterns to expose just the feature reports for collection.
+
+```gitignore
+/specs/*
+!/specs/*/
+/specs/*/*
+!/specs/*/c4.md
+```
+
+This makes the reports visible to Git as well. Stage the intended files
+explicitly, such as `git add .specify/memory/c4.md`, and avoid `git add -A`
+while the reports are present. Other Memory exclusions still apply.
+
+Keep handwritten project notes outside the managed region of the bank
+document. To stop generating the model, remove the C4 extension. Move the
+bank document out of the memory directory if you want to archive it.
+Memory treats any remaining copy as a generic document.
+
+## Code-based fallback
+
+[Order example](examples/orders/) · [Generated c4.md](examples/c4.md) · [View the diagrams](examples/views.md) · [Why Structurizr](docs/adr/0001-model.md)
 
 Replace the two paths with absolute paths to your local repositories.
 The example is for static analysis. You can run it without starting a server
@@ -106,6 +168,8 @@ project=$PWD
   "$project/.specify/memory/c4.md" --war "$war" --output "$project/views")
 ```
 
+To export an individual feature, replace `$project/.specify/memory/c4.md`
+with `$project/specs/001-checkout/c4.md` and choose a fresh output directory.
 To try the bundled example instead, run
 `python3 -m speckit_c4.export examples/c4.md --war "$war" --output views`
 from the root of the Spec Kit C4 repository.
@@ -128,7 +192,7 @@ Open the `.mmd` files in a local editor with Mermaid support, or paste each
 diagram into a fenced `mermaid` block in Markdown, as in the
 [rendered example](examples/views.md).
 
-## What the first release detects
+## What the code-based fallback detects
 
 | Element | Evidence required |
 | --- | --- |
@@ -146,7 +210,7 @@ each sync.
 
 ### Limitations and privacy
 
-- The generator creates a model only when it finds exactly one supported
+- The code-based fallback creates a model only when it finds exactly one supported
   application. It excludes test directories and does not infer communication
   from filenames or dependency declarations alone. It cites specifications
   by ID only as evidence of intent.
@@ -155,7 +219,7 @@ each sync.
   destination. Dynamic routes, helpers in other modules, ORMs, runtime
   substitutions, multiple systems, and Component and Code views are outside
   the scope of this release.
-- The generator analyzes only the masked input supplied by Memory. It never
+- The Memory plugin analyzes only the masked input supplied by Memory. It never
   executes project code, rereads source files, makes network requests, or
   writes directly to memory. Memory plugins run with your operating system
   permissions, so verify their source before installation.
@@ -183,8 +247,8 @@ python3 .agents/skills/bump-version/scripts/release.py check
 python3 .agents/skills/bump-version/scripts/release.py notes
 ```
 
-The integration test installs both extensions in a temporary project. It
-supplies test drafts only for the required documents that the agent normally
+The integration tests install both extensions in temporary projects. They
+supply test drafts only for the required documents that the agent normally
 writes. If any integration tests are skipped, install the missing tools or
 correct their paths and rerun the suite.
 

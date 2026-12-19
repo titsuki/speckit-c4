@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from test_feature import BILLING, CART, FeatureHelpers
 from test_generator import ROOT, SAMPLE
 
 MEMORY = Path(os.getenv("SPECKIT_MEMORY_DIR", ROOT.parent / "speckit-memory")).resolve()
@@ -17,7 +18,7 @@ MEMORY = Path(os.getenv("SPECKIT_MEMORY_DIR", ROOT.parent / "speckit-memory")).r
     shutil.which("specify") and (MEMORY / "extension.yml").exists(),
     "Install specify and set SPECKIT_MEMORY_DIR",
 )
-class MemoryTests(unittest.TestCase):
+class MemoryTests(FeatureHelpers, unittest.TestCase):
     def command(self, *args, error=False):
         result = subprocess.run(
             args, cwd=self.root, text=True, capture_output=True, check=False, timeout=90
@@ -128,3 +129,80 @@ class MemoryTests(unittest.TestCase):
         self.assertNotIn("payment", updated.lower())
         self.assertNotIn("services.ini", updated)
         self.assertEqual(constitution, (bank / "constitution.md").read_bytes())
+
+    def test_feature_reports_untracked_ignored_and_archived(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.command(
+            "specify",
+            "init",
+            "--here",
+            "--non-interactive",
+            "--integration",
+            "codex",
+            "--ignore-agent-tools",
+        )
+        self.command("git", "init", "-q")
+        self.command("specify", "extension", "add", ROOT, "--dev")
+        self.assertTrue((self.root / ".agents/skills/speckit-c4/SKILL.md").is_file())
+        self.helper = self.root / ".specify/extensions/c4/scripts/feature.py"
+        cart = self.init_feature("001-cart")
+        billing = self.init_feature("002-billing")
+        self.save(cart, CART)
+        self.save(billing, BILLING)
+        notes = billing / "c4.md"
+        notes.write_text(notes.read_text() + "PRIVATE_MANUAL_TEXT\n")
+        self.assertFalse((self.root / ".specify/memory/c4.md").exists())
+        self.command("specify", "extension", "add", MEMORY, "--dev")
+        (self.root / "README.md").write_text("Test project")
+        ignore = self.root / ".gitignore"
+        ignore.write_text("/specs/\n")
+        self.assertNotIn("Shopping cart", self.sync())
+        ignore.write_text("/specs/*\n!/specs/*/\n/specs/*/*\n!/specs/*/c4.md\n")
+        self.assertEqual(self.command("git", "ls-files", "specs"), "")
+        policy = self.root / ".specify/memory-sync.toml"
+        policy.write_text('exclude = ["specs/002-billing/c4.md"]\n')
+        filtered = self.sync()
+        self.assertIn("Shopping cart", filtered)
+        self.assertNotIn("Billing", filtered)
+        policy.unlink()
+        doc = self.sync()
+        self.assertEqual(self.sync(), doc)
+        self.assertEqual(doc.count('container "Web API"'), 1)
+        self.assertEqual(doc.count("workspace {"), 1)
+        for word in ("Shopping cart", "Billing", "Stores item", "Requests payment"):
+            self.assertIn(word, doc)
+        for word in ("PRIVATE_MANUAL_TEXT", "specs/", "001-cart", "Previously synced"):
+            self.assertNotIn(word, doc)
+        self.assertEqual(doc.count("Feature design · E"), 2)
+        bank = self.root / ".specify/memory/c4.md"
+        before = bank.read_bytes()
+        original = notes.read_text()
+        notes.write_text(original.replace("include *", "!include bad"))
+        run = self.memory("prepare")
+        self.memory("generate", "--run", run["run"], error=True)
+        self.assertEqual(bank.read_bytes(), before)
+        notes.write_text(original)
+        bank.write_text("Remember this\n" + bank.read_text())
+        shutil.rmtree(cart)
+        self.save(billing, {**BILLING, "relationships": [["Web API", "Payments", "Refunds"]]})
+        partial = self.sync()
+        self.assertIn("Previously synced", partial)
+        self.assertIn("Stores item", partial)
+        self.assertIn("Refunds", partial)
+        self.assertNotIn("Requests payment", partial)
+        self.assertEqual(partial.count("Feature design · E"), 1)
+        shutil.rmtree(billing)
+        archived = self.sync()
+        self.assertIn("Remember this", archived)
+        self.assertIn("Stores item", archived)
+        self.assertIn("Refunds", archived)
+        self.assertNotIn("Feature design · E", archived)
+        self.assertEqual(self.sync(), archived)
+        self.assertEqual(self.command("git", "ls-files", "specs"), "")
+        restored = self.init_feature("003-restored")
+        self.save(restored, {**BILLING, "relationships": [["Web API", "Payments", "Charges"]]})
+        updated = self.sync()
+        self.assertIn("Charges", updated)
+        self.assertNotIn("Refunds", updated)
+        self.assertIn("Stores item", updated)
+        self.assertEqual(updated.count("## Billing"), 1)
