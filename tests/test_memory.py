@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from test_components import CHECKOUT, PAYMENT
 from test_feature import BILLING, CART, FeatureHelpers
 from test_generator import ROOT, SAMPLE
 
@@ -148,7 +149,7 @@ class MemoryTests(FeatureHelpers, unittest.TestCase):
         cart = self.init_feature("001-cart")
         billing = self.init_feature("002-billing")
         self.save(cart, CART)
-        self.save(billing, BILLING)
+        self.save(billing, PAYMENT)
         notes = billing / "c4.md"
         notes.write_text(notes.read_text() + "PRIVATE_MANUAL_TEXT\n")
         self.assertFalse((self.root / ".specify/memory/c4.md").exists())
@@ -166,7 +167,12 @@ class MemoryTests(FeatureHelpers, unittest.TestCase):
         self.assertNotIn("Billing", filtered)
         policy.unlink()
         doc = self.sync()
+        self.assertIn('= component "Gateway"', doc)
+        self.save(cart, CHECKOUT)
+        doc = self.sync()
         self.assertEqual(self.sync(), doc)
+        self.assertEqual(doc.count('= component "Cart service"'), 1)
+        self.assertEqual(doc.count('"Components_'), 2)
         self.assertEqual(doc.count('container "Web API"'), 1)
         self.assertEqual(doc.count("workspace {"), 1)
         for word in ("Shopping cart", "Billing", "Stores item", "Requests payment"):
@@ -189,6 +195,9 @@ class MemoryTests(FeatureHelpers, unittest.TestCase):
         self.assertIn("Previously synced", partial)
         self.assertIn("Stores item", partial)
         self.assertIn("Refunds", partial)
+        self.assertEqual(partial.count('"Components_'), 1)
+        self.assertNotIn("Gateway", partial)
+        self.assertIn('= component "Cart handler"', partial)
         self.assertNotIn("Requests payment", partial)
         self.assertEqual(partial.count("Feature design · E"), 1)
         shutil.rmtree(billing)

@@ -1,3 +1,18 @@
+# New in 0.3.0:
+
++ Improvements:
+    + Derive Container and System Context relationships from component calls. Existing two-level designs still load, sync and export without migration. [6016173]
+    + Merge shared components across features in Spec Kit Memory and reject conflicting definitions. [6016173]
++ Removals:
+    + None.
++ Additions:
+    + Generate a Component view (L3) for each container with documented internal responsibilities. Export each view to a separate Mermaid file. [6016173]
+    + Identify FastAPI routers declared and registered in the same module and show their observed connections to forms, PostgreSQL and external services. [6016173]
++ Fixes:
+    + None.
+
+https://github.com/titsuki/speckit-c4/tree/0.3.0
+
 # New in 0.2.0:
 
 + Improvements:

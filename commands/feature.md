@@ -23,7 +23,7 @@ public architecture labels. Omit credentials, URLs, private data and paths.
 Do not invoke Memory sync, write memory or edit other features.
 
 If Memory is installed, you may consult its public reader for the project's
-system name, feature keys and shared element names.
+system name, feature keys and shared element and component definitions.
 
 ```bash
 python3 .specify/extensions/memory/scripts/speckit_memory.py read --document c4.md
@@ -42,7 +42,16 @@ with evidence from the feature. No manual model input is required from the user.
   "name": "Checkout",
   "system": "Shop",
   "elements": [["person", "Customer"], ["container", "Order API"], ["container", "Order database"], ["external", "Payments"]],
-  "relationships": [["Customer", "Order API", "Places order"], ["Order API", "Order database", "Stores order"], ["Order API", "Payments", "Requests payment"]]
+  "components": [
+    ["Order API", "Checkout handler", "Accepts checkout requests"],
+    ["Order API", "Order service", "Coordinates storage and payment"]
+  ],
+  "relationships": [
+    ["Customer", "Checkout handler", "Places order"],
+    ["Checkout handler", "Order service", "Submits validated order"],
+    ["Order service", "Order database", "Stores order"],
+    ["Order service", "Payments", "Requests payment"]
+  ]
 }
 ```
 
@@ -52,10 +61,18 @@ with evidence from the feature. No manual model input is required from the user.
   elements. Each element is a pair of kind and unique name. Model apps and
   stores as containers. Use at least one supported container. If the evidence
   is insufficient, explain the gap and stop without replacing the report.
-- Each relationship names a source, destination and purpose. At least one end
-  must be a container. The helper derives context edges. Do not invent actors,
-  external systems or runtime behavior. Use short plain labels starting with
-  a letter or digit, with only letters, digits, spaces, underscores and hyphens.
+- Include L3 components wherever the inputs identify internal responsibilities.
+  Use `[container name, component name, responsibility]` for each one. The
+  container must be declared in elements. Use a project-wide unique name and
+  reuse the exact triple for a shared component. Omit components when the
+  evidence only supports L1 and L2. Do not turn individual functions into components.
+- Give each relationship a source, destination and purpose. At least one end
+  must be a container or component. Use the most specific supported endpoints.
+  Never connect a component to its parent. The helper projects calls to the
+  higher levels and creates a Component view for each detailed container.
+  Do not invent actors, external systems or runtime behavior. Use short plain
+  labels starting with a letter or digit, with only letters, digits, spaces,
+  underscores and hyphens.
 - Use the pinned feature and revision from context. Send the JSON on UTF-8
   stdin with a quoted, noncolliding heredoc or a stdin API.
 
@@ -64,5 +81,6 @@ python3 .specify/extensions/c4/scripts/feature.py --feature PATH save --revision
 ```
 
 On a revision conflict reload context and reconcile. Stop on edited or unmanaged
-reports. Verify the returned c4.md, report the saved path and unresolved questions,
-and explain that Memory sync is a separate optional operation.
+reports. Verify the returned c4.md and report the saved path, containers with
+L3 views and unresolved questions. Explain that Memory sync is a separate
+optional operation.

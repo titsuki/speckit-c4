@@ -1,9 +1,10 @@
 # Spec Kit C4
 
-Run `$speckit-c4` to create a System Context view and a Container view for
-one Spec Kit feature. Both views come from a single Structurizr DSL workspace
-in `specs/<feature>/c4.md`. You can generate and export this document without
-installing Memory.
+Run `$speckit-c4` to create System Context (L1), Container (L2) and, where
+the design describes internal responsibilities, Component (L3) views for
+one Spec Kit feature. All views share a Structurizr DSL workspace in
+`specs/<feature>/c4.md`. You can generate and export this document without
+installing Memory. [Compare all three levels for checkout](examples/checkout-views.md).
 
 With [Spec Kit Memory](https://github.com/titsuki/speckit-memory) installed,
 a separate sync combines feature designs into a project workspace in
@@ -41,6 +42,26 @@ Run the command again after a design change. Keep notes outside the managed
 region. The helper rejects edited managed content and stale saves.
 The [command instructions](commands/feature.md) include a JSON example.
 
+### Component views
+
+Describe the responsibilities inside each container and their interactions
+in the feature plan. Run the same command to regenerate the design. The
+agent supplies optional `components` entries in the form
+`[container name, component name, responsibility]`. Each parent must be a
+declared container. Use a unique name across the project for each component.
+When sharing one, reuse its name, parent and responsibility exactly.
+
+For example, in the [checkout design](examples/checkout.md) the checkout
+handler calls the order service inside the Order API. Only the API's L3 view
+shows that call. The order service also calls Payments. L2 shows the Order API
+calling Payments and L1 shows the Shop calling Payments. Specify the most
+detailed supported call once. The generator derives the higher-level calls.
+For a call between components in different containers, each L3 view shows
+the other container as a single node.
+
+Each container with components gets one L3 view. Existing L1 and L2 reports
+remain valid. Regenerate a feature to add detail when its plan supports it.
+
 ## Save project knowledge with Memory
 
 Install Memory 2.0.4 if needed and check that `c4` provides `c4.md`.
@@ -69,7 +90,7 @@ and implementation and sync after implementation. Only Memory writes the bank.
   Each feature section lists its elements, relationships and current evidence ID.
   These views describe **design intent**. Check the code for implemented behavior.
 - A new report with the same feature key replaces that feature's contribution.
-  Duplicate current keys, conflicting element kinds, different system names
+  Duplicate current keys, conflicting element kinds or component definitions, different system names
   or damaged models stop generation. Correct the source and start a new sync.
 - **Sync and verify the project model before discarding feature files.**
   A later sync retains missing designs from the managed Memory document as
@@ -170,9 +191,10 @@ project=$PWD
 
 To export an individual feature, replace `$project/.specify/memory/c4.md`
 with `$project/specs/001-checkout/c4.md` and choose a fresh output directory.
-To try the bundled example instead, run
-`python3 -m speckit_c4.export examples/c4.md --war "$war" --output views`
-from the root of the Spec Kit C4 repository.
+To try all three levels, run
+`python3 -m speckit_c4.export examples/checkout.md --war "$war" --output views`
+from the root of the Spec Kit C4 repository. Use `examples/c4.md` for the
+two-level code example.
 
 The exporter reconstructs the DSL from a restricted set of values in the
 generated comment. It runs Structurizr's `validate` and `export -format mermaid`
@@ -180,13 +202,16 @@ commands in a temporary directory only if the reconstructed DSL matches the
 document. This checks the input format. It cannot establish authenticity or
 verify that the model is accurate. Never pass untrusted DSL directly to Java.
 
-The export produces three files.
+The export includes a workspace, two overview diagrams and a diagram for each
+container with components. Component filenames use the stable container ID
+from the DSL. Each diagram title includes the container name.
 
 | File | Contents |
 | --- | --- |
 | `views/workspace.dsl` | The validated Structurizr workspace |
 | `views/structurizr-SystemContext.mmd` | System Context diagram |
 | `views/structurizr-Containers.mmd` | Container diagram |
+| `views/structurizr-Components_<id>.mmd` | Component diagram for one container |
 
 Open the `.mmd` files in a local editor with Mermaid support, or paste each
 diagram into a fenced `mermaid` block in Markdown, as in the
@@ -196,7 +221,8 @@ diagram into a fenced `mermaid` block in Markdown, as in the
 
 | Element | Evidence required |
 | --- | --- |
-| System and API | A module-level FastAPI instance in Python with a `get`, `post`, `put`, `delete`, or `patch` route. The system name comes from a safe `title` or defaults to `Web system`. |
+| System and API | A module-level FastAPI instance in Python with a `get`, `post`, `put`, `delete`, or `patch` route declared directly or through a supported router. The system name comes from a safe `title` or defaults to `Web system`. |
+| Web API components | A module-level `orders = APIRouter()` with a decorated route followed by `app.include_router(orders)` in the same module. Router names follow the service key rules below. Literal router and registration prefixes contribute to form matching. Unknown prefixes prevent matching. |
 | Form submitter | The `action` of an HTML POST form matches the route's literal path. |
 | PostgreSQL | A route handler directly contains a `with psycopg.connect(...) as conn` block where `conn.execute` receives a SQL string starting with `INSERT INTO`. |
 | External service | A route handler calls `requests.post` or `httpx.post` directly with `settings["external"]["key"]` as the first argument. The key must appear in the `[external]` section of an INI file loaded through `ConfigParser`. |
@@ -217,8 +243,9 @@ each sync.
 - Static analysis identifies calls in the code. It cannot confirm runtime
   reachability, user identity, transaction outcomes, or who owns a configured
   destination. Dynamic routes, helpers in other modules, ORMs, runtime
-  substitutions, multiple systems, and Component and Code views are outside
-  the scope of this release.
+  substitutions, imported or nested routers, multiple systems and Code (L4)
+  views are outside the scope of this release. Without a supported router,
+  code analysis produces L1 and L2 only.
 - The Memory plugin analyzes only the masked input supplied by Memory. It never
   executes project code, rereads source files, makes network requests, or
   writes directly to memory. Memory plugins run with your operating system

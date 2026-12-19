@@ -16,6 +16,7 @@ class Observations:
     inserts: bool = False
     services: dict[str, str] = field(default_factory=dict)
     unresolved: bool = False
+    routers: dict[str, "Observations"] = field(default_factory=dict)
 
 
 class Forms(HTMLParser):
@@ -186,22 +187,77 @@ def inspect_handler(func, names, configs, found):
             break
 
 
+def constant_prefix(call):
+    """An unknown prefix prevents matching form actions to route paths."""
+    for kw in call.keywords:
+        if kw.arg is None:
+            return None
+        if kw.arg == "prefix":
+            if isinstance(kw.value, ast.Constant) and isinstance(kw.value.value, str):
+                return kw.value.value
+            return None
+    return ""
+
+
+@dataclass
+class Router:
+    prefix: str | None
+    handlers: list[ast.AST] = field(default_factory=list)
+    post_paths: set[str] = field(default_factory=set)
+
+
+def include_router(call, apps, routers, actions, names, configs):
+    if not (
+        isinstance(call.func, ast.Attribute)
+        and isinstance(call.func.value, ast.Name)
+        and call.func.attr == "include_router"
+        and call.func.value.id in apps
+        and len(call.args) == 1
+        and isinstance(call.args[0], ast.Name)
+        and call.args[0].id in routers
+    ):
+        return
+    app = apps[call.func.value.id]
+    name = call.args[0].id
+    router = routers[name]
+    if not router.handlers:
+        return
+    # Only routes declared before registration contribute to this application.
+    found = app.routers.setdefault(name, Observations(name, app.source))
+    for handler in router.handlers:
+        inspect_handler(handler, names, configs, found)
+    mount = constant_prefix(call)
+    if mount is not None and router.prefix is not None:
+        for path in router.post_paths:
+            found.forms.update(actions.get(mount + router.prefix + path, ()))
+    app.forms.update(found.forms)
+    app.services.update(found.services)
+    app.inserts |= found.inserts
+    app.unresolved |= found.unresolved
+
+
 def inspect_module(source, tree, files, actions):
     names = imported_names(tree)
     configs = settings(tree, names, source, files)
     apps = {}
+    routers = {}
     routed = set()
     for node in tree.body:
         if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             app = node.targets[0].id
-            if called(node.value, names) == "fastapi.FastAPI":
+            routers.pop(app, None)
+            apps.pop(app, None)
+            routed.discard(app)
+            factory = called(node.value, names)
+            if factory == "fastapi.FastAPI":
                 title = next(
                     (literal(k.value) for k in node.value.keywords if k.arg == "title"), ""
                 )
                 apps[app] = Observations(title, source["id"])
-            else:
-                apps.pop(app, None)
-            routed.discard(app)
+            elif factory == "fastapi.APIRouter" and re.fullmatch("[a-z][a-z_]{0,23}", app):
+                routers[app] = Router(constant_prefix(node.value))
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+            include_router(node.value, apps, routers, actions, names, configs)
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue
         handlers = set()
@@ -214,14 +270,22 @@ def inspect_module(source, tree, files, actions):
             ):
                 continue
             app = dec.func.value.id
+            path = literal(dec.args[0]) if dec.func.attr == "post" and dec.args else ""
             if app in apps:
                 handlers.add(app)
-                if dec.func.attr == "post" and dec.args:
-                    apps[app].forms.update(actions.get(literal(dec.args[0]), ()))
+                if path:
+                    apps[app].forms.update(actions.get(path, ()))
+            elif app in routers:
+                handlers.add(app)
+                if path:
+                    routers[app].post_paths.add(path)
         for app in handlers:
-            inspect_handler(node, names, configs, apps[app])
-        routed.update(handlers)
-    return [apps[app] for app in sorted(routed)]
+            if app in apps:
+                inspect_handler(node, names, configs, apps[app])
+                routed.add(app)
+            else:
+                routers[app].handlers.append(node)
+    return [apps[name] for name in sorted(apps) if name in routed or apps[name].routers]
 
 
 def analyze(sources):

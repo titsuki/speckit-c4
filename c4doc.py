@@ -42,7 +42,17 @@ def cite(ids):
 
 
 def describe(obs):
-    model = Model(safe_title(obs.title), bool(obs.forms), obs.inserts, sorted(obs.services))
+    routers = {}
+    for name, router in obs.routers.items():
+        peers = ["ext_" + service for service in router.services]
+        if router.forms:
+            peers.append("actor")
+        if router.inserts:
+            peers.append("db")
+        routers[name] = sorted(peers)
+    model = Model(
+        safe_title(obs.title), bool(obs.forms), obs.inserts, sorted(obs.services), routers
+    )
     refs = {"system": {obs.source}, "api": {obs.source}}
     if model.form:
         refs["actor"] = {obs.source, *obs.forms}
@@ -53,7 +63,7 @@ def describe(obs):
     lines = [
         f"対象は {model.title}。HTTP ルートから確認した構成を示す。",
         "",
-        "## System Context / Container",
+        "## System Context / Container" + (" / Component" if routers else ""),
         "",
         "```structurizr",
         model.workspace() + "```",
@@ -69,12 +79,18 @@ def describe(obs):
         "actor": "POST 先と一致するフォームの利用者",
         "db": "PostgreSQL への INSERT",
     }
+    for name in sorted(routers):
+        refs["router_" + name] = {obs.source}
+        descriptions["router_" + name] = "Web API に登録された FastAPI の APIRouter"
     for node, evidence in refs.items():
         lines.append(
             f"| `{node}` | {descriptions.get(node, '外部サービス設定と POST')} | {cite(evidence)} |"
         )
     for src, dst, purpose in model.edges():
-        lines.append(f"| `{src} -> {dst}` | {purpose} | {cite(refs[src] | refs[dst])} |")
+        evidence = refs[src] | refs[dst]
+        if src == "actor" and dst.startswith("router_"):
+            evidence = refs[dst] | obs.routers[dst.removeprefix("router_")].forms
+        lines.append(f"| `{src} -> {dst}` | {purpose} | {cite(evidence)} |")
     return lines
 
 
@@ -110,4 +126,8 @@ def generate(request):
     content = aggregate(sources, request["document"].get("existing", "")) or observations(sources)
     if len(content.encode()) > 256_000:
         raise ValueError("Document too large")
-    return {"schema_version": "2.0", "target": request["document"]["target"], "content": content}
+    return {
+        "schema_version": "2.0",
+        "target": request["document"]["target"],
+        "content": content,
+    }
